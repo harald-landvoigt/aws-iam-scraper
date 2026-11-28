@@ -1,0 +1,129 @@
+name: Dependabot Auto-Merge
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+
+jobs:
+  label-and-approve:
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.event.pull_request.user.login == 'dependabot[bot]'
+    permissions:
+      pull-requests: write
+      issues: write
+
+    steps:
+      - name: Fetch Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@v3
+        with:
+          github-token: "${{ secrets.GITHUB_TOKEN }}"
+
+      - name: Mark minor/patch updates for auto-merge
+        if: >-
+          steps.metadata.outputs.update-type == 'version-update:semver-patch' ||
+          steps.metadata.outputs.update-type == 'version-update:semver-minor'
+        env:
+          GH_REPO: ${{ github.repository }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh label create "automerge" \
+            --description "Eligible for Dependabot auto-merge" \
+            --color "0E8A16" \
+            --force
+          gh pr edit "$PR_URL" --add-label "automerge"
+          gh pr review --approve "$PR_URL" || \
+            echo "::warning::Could not auto-approve PR. Enable 'Allow GitHub Actions to create and approve pull requests' in Settings > Actions > General if branch protection requires approvals."
+
+      - name: Remove auto-merge label from major updates
+        if: >-
+          steps.metadata.outputs.update-type != 'version-update:semver-patch' &&
+          steps.metadata.outputs.update-type != 'version-update:semver-minor'
+        env:
+          GH_REPO: ${{ github.repository }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh pr edit "$PR_URL" --remove-label "automerge" || true
+
+  merge:
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+    outputs:
+      merged: ${{ steps.merge.outputs.merged }}
+      merge_sha: ${{ steps.merge.outputs.merge_sha }}
+
+    steps:
+      - name: Merge eligible Dependabot PR
+        id: merge
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          PR_JSON=$(gh api "repos/$GH_REPO/commits/$HEAD_SHA/pulls" \
+            --jq '[.[] | select(.state == "open" and .draft == false and .base.ref == "main" and .user.login == "dependabot[bot]" and .head.sha == "'"$HEAD_SHA"'" and .head.repo.full_name == "'"$GH_REPO"'")][0] // empty')
+
+          if [ -z "$PR_JSON" ]; then
+            echo "No matching open Dependabot PR targeting main found for commit $HEAD_SHA."
+            echo "merged=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          PR_NUMBER=$(echo "$PR_JSON" | jq -r '.number')
+
+          # Wait briefly if the pull_request_target labeling job is still running
+          for i in 1 2 3 4 5 6; do
+            HAS_LABEL=$(gh pr view "$PR_NUMBER" --json labels --jq '[.labels[].name] | index("automerge") != null')
+            if [ "$HAS_LABEL" = "true" ]; then
+              break
+            fi
+            RUNNING=$(gh api "repos/$GH_REPO/actions/workflows/dependabot-auto-merge.yml/runs?event=pull_request_target&status=in_progress" --jq '.total_count')
+            QUEUED=$(gh api "repos/$GH_REPO/actions/workflows/dependabot-auto-merge.yml/runs?event=pull_request_target&status=queued" --jq '.total_count')
+            if [ "$RUNNING" -eq 0 ] && [ "$QUEUED" -eq 0 ]; then
+              break
+            fi
+            echo "Waiting for Dependabot labeling job to finish (attempt $i/6)..."
+            sleep 10
+          done
+
+          HAS_LABEL=$(gh pr view "$PR_NUMBER" --json labels --jq '[.labels[].name] | index("automerge") != null')
+          if [ "$HAS_LABEL" != "true" ]; then
+            echo "PR #$PR_NUMBER does not have the 'automerge' label (e.g. major update); skipping."
+            echo "merged=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          gh pr merge "$PR_NUMBER" --squash --match-head-commit "$HEAD_SHA"
+          gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$HEAD_BRANCH" >/dev/null 2>&1 || true
+
+          MERGE_SHA=$(gh pr view "$PR_NUMBER" --json mergeCommit --jq '.mergeCommit.oid')
+          echo "Merged PR #$PR_NUMBER as commit $MERGE_SHA"
+          echo "merged=true" >> "$GITHUB_OUTPUT"
+          echo "merge_sha=$MERGE_SHA" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: merge
+    if: needs.merge.outputs.merged == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docker-publish.yml
+    with:
+      ref: ${{ needs.merge.outputs.merge_sha }}
+    secrets: inherit

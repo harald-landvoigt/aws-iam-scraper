@@ -1,0 +1,49 @@
+version: 2
+updates:
+  - package-ecosystem: "maven"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    groups:
+      quarkus:
+        patterns:
+          - "io.quarkus*"
+          - "io.quarkiverse*"
+        update-types:
+          - "minor"
+          - "patch"
+      aws-sdk:
+        patterns:
+          - "software.amazon.awssdk*"
+        update-types:
+          - "minor"
+          - "patch"
+      other-minor-and-patch:
+        exclude-patterns:
+          - "io.quarkus*"
+          - "io.quarkiverse*"
+          - "software.amazon.awssdk*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    groups:
+      actions:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Uncomment if you actively maintain the Dockerfiles in src/main/docker/
+  # (CI currently builds images via quarkus-container-image-jib instead)
+  # - package-ecosystem: "docker"
+  #   directory: "/src/main/docker"
+  #   schedule:
+  #     interval: "weekly"
+  #     day: "monday"
