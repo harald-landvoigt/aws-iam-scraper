@@ -14,7 +14,7 @@ For this it
 ## How to build
 
 To build this tool you need
-* JDK 17+ installed with JAVA_HOME configured appropriately 
+* JDK 21+ installed with JAVA_HOME configured appropriately 
 * Apache Maven 3.9.6
 * Optionally Docker
 
