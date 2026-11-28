@@ -60,7 +60,7 @@
     <dependency>
       <groupId>io.quarkiverse.amazonservices</groupId>
       <artifactId>quarkus-amazon-common</artifactId>
-      <version>3.13.0</version>
+      <version>4.0.0</version>
     </dependency>
     <!-- End AWS stuff -->
 
