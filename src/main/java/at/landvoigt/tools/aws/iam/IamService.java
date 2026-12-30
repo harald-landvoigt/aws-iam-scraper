@@ -79,7 +79,7 @@ public class IamService {
     }
 
 
-    private IamClient createClient(final String accountIamReaderRole) {
+    IamClient createClient(final String accountIamReaderRole) {
         return IamClient.builder()
                 .httpClient(httpClientFactory.create())
                 .credentialsProvider(credentialProviderFactory.getCredentials(accountIamReaderRole))
