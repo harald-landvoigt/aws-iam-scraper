@@ -55,7 +55,7 @@ public class OrganizationService {
         return accountIds;
     }
 
-    private OrganizationsClient createClient(final String organizationReaderRoleArn) {
+    OrganizationsClient createClient(final String organizationReaderRoleArn) {
         return OrganizationsClient.builder()
                 .httpClient(httpClientFactory.create())
                 .credentialsProvider(credentialProviderFactory.getCredentials(organizationReaderRoleArn))

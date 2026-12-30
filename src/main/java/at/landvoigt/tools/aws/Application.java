@@ -32,12 +32,19 @@ public class Application implements QuarkusApplication {
         return 0;
     }
 
-    private void print(Collection<AccessKeyData> accessKeyDataCollection) {
+    private void print(final Collection<AccessKeyData> accessKeyDataCollection) {
+        try {
+            log.info("{}{}", CSVFormat.DEFAULT.getRecordSeparator(), formatCsv(accessKeyDataCollection));
+        } catch (final IOException e) {
+            log.error("print csv: {}", e.toString(), e);
+        }
+    }
+
+    String formatCsv(final Collection<AccessKeyData> accessKeyDataCollection) throws IOException {
         final StringWriter sw = new StringWriter();
         final CSVFormat csvFormat = CSVFormat.DEFAULT.builder().build();
 
         try (final CSVPrinter printer = new CSVPrinter(sw, csvFormat)) {
-            printer.println();
             printer.printRecord("AccountId", "UserName", "AccessKeyId", "Status", "CreationDate");
             for (final AccessKeyData accessKeyData : accessKeyDataCollection) {
                 printer.printRecord(accessKeyData.getAccountId(),
@@ -46,9 +53,7 @@ public class Application implements QuarkusApplication {
                         accessKeyData.getStatus(),
                         accessKeyData.getCreationDate());
             }
-            log.info(sw.toString());
-        } catch (final IOException e) {
-            log.error("print csv: {}", e.toString(), e);
         }
+        return sw.toString();
     }
 }
